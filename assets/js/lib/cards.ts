@@ -197,3 +197,38 @@ export function bestFiveOf(cards: Card[]): { rank: HandRank; kickers: number[] }
   choose(0);
   return best!;
 }
+
+// Chips each player wins at showdown. hands[i] is null for a folded player.
+// The pot is paid in layers: a layer goes to the best hand among the players who paid
+// into it, so a short all-in cannot win chips it never matched. Odd chips go to the
+// first winner, counting seats from firstSeat.
+export function splitPot(
+  contributed: number[],
+  hands: ({ rank: HandRank; kickers: number[] } | null)[],
+  firstSeat: number
+): number[] {
+  const won = contributed.map(() => 0);
+  const seats = contributed.map((_, i) => (firstSeat + i) % contributed.length);
+  const levels = [...new Set(contributed.filter((_, i) => hands[i]))].sort((a, b) => a - b);
+
+  let paid = 0;
+  levels.forEach((level, l) => {
+    // The last layer also takes what folded players paid above every live player.
+    const cap = l === levels.length - 1 ? Infinity : level;
+    const layer = contributed.reduce((sum, c) => sum + Math.max(0, Math.min(c, cap) - paid), 0);
+    paid = level;
+
+    let winners: number[] = [];
+    for (const seat of seats) {
+      if (!hands[seat] || contributed[seat] < level) continue;
+      const diff = winners.length ? comparePokerHands(hands[seat]!, hands[winners[0]]!) : 1;
+      if (diff > 0) winners = [seat];
+      else if (diff === 0) winners.push(seat);
+    }
+
+    const share = Math.floor(layer / winners.length);
+    for (const seat of winners) won[seat] += share;
+    won[winners[0]] += layer - share * winners.length;
+  });
+  return won;
+}

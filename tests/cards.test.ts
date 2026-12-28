@@ -1,4 +1,4 @@
-import { Card, createDeck, createShoe, shuffleCards, cardValue, handTotal, isSoft, isBlackjack, canSplit, hiLoValue, pokerRankValue, evaluatePokerHand, comparePokerHands, bestFiveOf, HAND_NAMES } from '@lib/cards';
+import { Card, createDeck, createShoe, shuffleCards, cardValue, handTotal, isSoft, isBlackjack, canSplit, hiLoValue, pokerRankValue, evaluatePokerHand, comparePokerHands, bestFiveOf, splitPot, HAND_NAMES } from '@lib/cards';
 
 describe('createDeck', () => {
   it('creates 52 cards', () => {
@@ -358,5 +358,31 @@ describe('comparePokerHands', () => {
       { rank: '7', suit: '\u2666' }, { rank: 'K', suit: '\u2663' }, { rank: '3', suit: '\u2660' },
     ]);
     expect(comparePokerHands(trips, pair)).toBeGreaterThan(0);
+  });
+});
+
+describe('splitPot', () => {
+  const pair = { rank: 1 as const, kickers: [14] };
+  const trips = { rank: 3 as const, kickers: [9] };
+  const flush = { rank: 5 as const, kickers: [12] };
+
+  it('gives the whole pot to the best hand when everyone paid the same', () => {
+    expect(splitPot([50, 50, 50, 50], [pair, trips, null, pair], 0)).toEqual([0, 200, 0, 0]);
+  });
+
+  it('limits a short all-in winner to the chips it matched', () => {
+    expect(splitPot([20, 200, 200], [flush, trips, pair], 0)).toEqual([60, 360, 0]);
+  });
+
+  it('gives the odd chip to the first winner from the given seat', () => {
+    expect(splitPot([5, 10, 10], [null, pair, pair], 2)).toEqual([0, 12, 13]);
+  });
+
+  it('keeps the chips a folded player paid above everyone else', () => {
+    expect(splitPot([200, 150, 150], [null, trips, pair], 0)).toEqual([0, 500, 0]);
+  });
+
+  it('returns the part of a bet that nobody matched', () => {
+    expect(splitPot([20, 200, 10], [flush, pair, null], 0)).toEqual([50, 180, 0]);
   });
 });
