@@ -1,4 +1,4 @@
-import { gaussRandom, normalCDF, gammaRandom, betaRandom, poissonRandom, shuffle, shortNum, niceStep } from '@lib/math';
+import { gaussRandom, normalCDF, gammaRandom, betaRandom, poissonRandom, shuffle, shortNum, niceStep, parseClamped } from '@lib/math';
 
 describe('gaussRandom', () => {
   it('returns numbers within reasonable range', () => {
@@ -140,5 +140,19 @@ describe('niceStep', () => {
   it('handles small ranges', () => {
     const step = niceStep(1, 5);
     expect(step).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('parseClamped', () => {
+  it('holds typed values to the range', () => {
+    expect(parseClamped('-5', 20, 3, 200)).toBe(3);
+    expect(parseClamped('0', 20, 3, 200)).toBe(3);
+    expect(parseClamped('100000', 100, 10, 1000)).toBe(1000);
+    expect(parseClamped('42', 20, 3, 200)).toBe(42);
+  });
+
+  it('uses the fallback when there is no number', () => {
+    expect(parseClamped('', 20, 3, 200)).toBe(20);
+    expect(parseClamped('abc', 20, 3, 200)).toBe(20);
   });
 });

@@ -1,4 +1,4 @@
-import { shuffle } from './lib/math';
+import { parseClamped, shuffle } from './lib/math';
 
 function main() {
   'use strict';
@@ -24,8 +24,16 @@ function main() {
     rate: document.getElementById('sp-rate')!,
   };
 
+  // Also writes the value back, so the input shows the number in use.
+  function readInput(input: HTMLInputElement | null, fallback: number): number {
+    if (!input) return fallback;
+    const value = parseClamped(input.value, fallback, Number(input.min), Number(input.max));
+    input.value = String(value);
+    return value;
+  }
+
   function newGame() {
-    const n = parseInt(nInput?.value ?? '20') || 20;
+    const n = readInput(nInput, 20);
     candidates = [];
     for (let i = 1; i <= n; i++) candidates.push(i);
     shuffle(candidates);
@@ -109,43 +117,54 @@ function main() {
     peakRate: document.getElementById('sp-peak-rate')!,
   };
 
-  function runSimulation(n: number, trialsPerThreshold: number): SimResult {
-    const results: { threshold: number; successRate: number }[] = [];
-    const steps = 50;
+  function runTrial(n: number, rejectCount: number): boolean {
+    const vals = new Float64Array(n);
+    for (let i = 0; i < n; i++) vals[i] = Math.random();
 
-    for (let t = 0; t <= steps; t++) {
-      const rejectCount = Math.floor((t / steps) * n);
-      let successes = 0;
-
-      for (let trial = 0; trial < trialsPerThreshold; trial++) {
-        const vals = new Float64Array(n);
-        for (let i = 0; i < n; i++) vals[i] = Math.random();
-
-        let bestVal = -1, bestIdx = 0;
-        for (let i = 0; i < n; i++) {
-          if (vals[i] > bestVal) { bestVal = vals[i]; bestIdx = i; }
-        }
-
-        let bestInRejected = -1;
-        for (let i = 0; i < rejectCount; i++) {
-          if (vals[i] > bestInRejected) bestInRejected = vals[i];
-        }
-
-        let picked = n - 1;
-        for (let i = rejectCount; i < n; i++) {
-          if (vals[i] > bestInRejected) { picked = i; break; }
-        }
-
-        if (picked === bestIdx) successes++;
-      }
-
-      results.push({
-        threshold: Math.round((t / steps) * 100),
-        successRate: successes / trialsPerThreshold,
-      });
+    let bestVal = -1, bestIdx = 0;
+    for (let i = 0; i < n; i++) {
+      if (vals[i] > bestVal) { bestVal = vals[i]; bestIdx = i; }
     }
 
-    return { results, trialsPerThreshold };
+    let bestInRejected = -1;
+    for (let i = 0; i < rejectCount; i++) {
+      if (vals[i] > bestInRejected) bestInRejected = vals[i];
+    }
+
+    let picked = n - 1;
+    for (let i = rejectCount; i < n; i++) {
+      if (vals[i] > bestInRejected) { picked = i; break; }
+    }
+
+    return picked === bestIdx;
+  }
+
+  // Works in short slices, so a large run does not freeze the page.
+  function runSimulation(n: number, trialsPerThreshold: number, onDone: (sim: SimResult) => void): void {
+    const results: { threshold: number; successRate: number }[] = [];
+    const steps = 50;
+    let t = 0, trial = 0, successes = 0;
+
+    function slice() {
+      const end = performance.now() + 30;
+      while (performance.now() < end) {
+        if (runTrial(n, Math.floor((t / steps) * n))) successes++;
+        if (++trial < trialsPerThreshold) continue;
+
+        results.push({
+          threshold: Math.round((t / steps) * 100),
+          successRate: successes / trialsPerThreshold,
+        });
+        trial = 0;
+        successes = 0;
+        if (++t > steps) {
+          onDone({ results, trialsPerThreshold });
+          return;
+        }
+      }
+      setTimeout(slice, 0);
+    }
+    slice();
   }
 
   function drawChart() {
@@ -247,19 +266,22 @@ function main() {
   document.getElementById('sp-run')!.addEventListener('click', () => {
     if (simRunning) return;
     simRunning = true;
-    const n = parseInt((document.getElementById('sp-sim-n') as HTMLInputElement | null)?.value ?? '100') || 100;
-    const trials = parseInt((document.getElementById('sp-sim-trials') as HTMLInputElement | null)?.value ?? '5000') || 5000;
+    const n = readInput(document.getElementById('sp-sim-n') as HTMLInputElement | null, 100);
+    const trials = readInput(document.getElementById('sp-sim-trials') as HTMLInputElement | null, 5000);
 
-    simData = runSimulation(n, trials);
-    simEls.trials.textContent = trials.toLocaleString();
+    simEls.trials.textContent = 'running';
+    runSimulation(n, trials, sim => {
+      simData = sim;
+      simEls.trials.textContent = trials.toLocaleString();
 
-    let peak = simData.results[0];
-    simData.results.forEach(d => { if (d.successRate > peak.successRate) peak = d; });
-    simEls.peak.textContent = peak.threshold + '%';
-    simEls.peakRate.textContent = (peak.successRate * 100).toFixed(1) + '%';
+      let peak = sim.results[0];
+      sim.results.forEach(d => { if (d.successRate > peak.successRate) peak = d; });
+      simEls.peak.textContent = peak.threshold + '%';
+      simEls.peakRate.textContent = (peak.successRate * 100).toFixed(1) + '%';
 
-    drawChart();
-    simRunning = false;
+      drawChart();
+      simRunning = false;
+    });
   });
 
   document.getElementById('sp-sim-reset')!.addEventListener('click', () => {
