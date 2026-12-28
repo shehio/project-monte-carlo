@@ -1,6 +1,6 @@
 import {
   Card, createDeck, shuffleCards, renderCard,
-  bestFiveOf, comparePokerHands, HAND_NAMES,
+  bestFiveOf, comparePokerHands, splitPot, HAND_NAMES,
   pokerRankValue, HandRank
 } from './lib/cards';
 
@@ -16,6 +16,7 @@ interface Player {
   cards: Card[];
   chips: number;
   bet: number;
+  total: number; // paid into the pot over the whole hand
   folded: boolean;
   isAI: boolean;
   name: string;
@@ -237,6 +238,7 @@ function playerBet(player: Player, amount: number): void {
   const actual = Math.min(amount, player.chips);
   player.chips -= actual;
   player.bet += actual;
+  player.total += actual;
   pot += actual;
 }
 
@@ -250,8 +252,11 @@ function processAction(playerIdx: number, action: 'fold' | 'call' | 'raise'): vo
   } else if (action === 'raise') {
     const toCall = currentBet - p.bet;
     playerBet(p, toCall + raiseAmount);
-    currentBet = p.bet;
-    actionsThisRound = 0; // others need to act again
+    // An all-in that does not top the current bet is only a call.
+    if (p.bet > currentBet) {
+      currentBet = p.bet;
+      actionsThisRound = 0; // others need to act again
+    }
   }
   actionsThisRound++;
 }
@@ -272,10 +277,10 @@ function startNewHand(): void {
   }
 
   players = [
-    { cards: [], chips: playerChips, bet: 0, folded: false, isAI: false, name: 'you' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 1' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 2' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 3' },
+    { cards: [], chips: playerChips, bet: 0, total: 0, folded: false, isAI: false, name: 'you' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 1' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 2' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 3' },
   ];
 
   // deal 2 cards each
@@ -407,36 +412,26 @@ function showdown(): void {
   phase = 'showdown';
   updateDisplay();
 
-  const active = activePlayers();
-  if (active.length === 0) return;
+  if (activePlayers().length === 0) return;
 
   // evaluate all hands
-  let best: { rank: HandRank; kickers: number[] } | null = null;
-  let winners: Player[] = [];
+  const hands = players.map(p => p.folded ? null : bestHand(p.cards, community));
 
-  for (const p of active) {
-    const result = bestHand(p.cards, community);
-    if (!best || comparePokerHands(result, best) > 0) {
-      best = result;
-      winners = [p];
-    } else if (comparePokerHands(result, best) === 0) {
-      winners.push(p);
-    }
-  }
+  // dealerPos moved on when the blinds were posted, so it is the first seat after the dealer
+  const won = splitPot(players.map(p => p.total), hands, dealerPos);
+  players.forEach((p, i) => { p.chips += won[i]; });
 
-  const share = Math.floor(pot / winners.length);
-  for (const w of winners) {
-    w.chips += share;
-  }
-
-  const winnerNames = winners.map(w => w.name).join(', ');
-  const handDesc = best ? HAND_NAMES[best.rank] : '';
-  const playerWon = winners.some(w => !w.isAI);
+  const winners = players.map((_, i) => i).filter(i => won[i] > 0);
+  const handDesc = (i: number) => HAND_NAMES[hands[i]!.rank];
 
   if (winners.length === 1) {
-    setMessage(winnerNames + ' wins with ' + handDesc + ' ($' + pot + ')', !playerWon);
+    const winner = players[winners[0]];
+    setMessage(winner.name + ' wins with ' + handDesc(winners[0]) + ' ($' + pot + ')', winner.isAI);
+  } else if (winners.every(i => comparePokerHands(hands[i]!, hands[winners[0]]!) === 0)) {
+    setMessage('split pot: ' + winners.map(i => players[i].name).join(', ') + ' (' + handDesc(winners[0]) + ')', false);
   } else {
-    setMessage('split pot: ' + winnerNames + ' (' + handDesc + ')', false);
+    const parts = winners.map(i => players[i].name + ' $' + won[i] + ' (' + handDesc(i) + ')');
+    setMessage('side pots: ' + parts.join(', '), won[0] < players[0].total);
   }
 
   pot = 0;
@@ -924,10 +919,10 @@ function setupCategorySimulation(): void {
 
 function main(): void {
   players = [
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: false, name: 'you' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 1' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 2' },
-    { cards: [], chips: 1000, bet: 0, folded: false, isAI: true, name: 'opponent 3' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: false, name: 'you' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 1' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 2' },
+    { cards: [], chips: 1000, bet: 0, total: 0, folded: false, isAI: true, name: 'opponent 3' },
   ];
 
   updateDisplay();

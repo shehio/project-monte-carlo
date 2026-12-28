@@ -74,3 +74,10 @@ export function niceStep(max: number, targetTicks: number): number {
   else step = 10;
   return step * mag;
 }
+
+// Whole number typed into an input, held to [min, max]: the browser does not enforce
+// an input's min and max on typed values.
+export function parseClamped(text: string, fallback: number, min: number, max: number): number {
+  const value = parseInt(text);
+  return Math.min(max, Math.max(min, Number.isNaN(value) ? fallback : value));
+}

@@ -1,5 +1,5 @@
 baseURL = "https://projectmontecarlo.com/"
-languageCode = "en-us"
+locale = "en-us"
 title = "Project Monte Carlo"
 disableKinds = ["taxonomy", "term"]
 
